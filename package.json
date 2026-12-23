@@ -1,6 +1,6 @@
 {
   "name": "spearmint",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Spearmint — an MCP server that lets AI tools inspect and drive a live Roblox Studio place through a local bridge plugin, with a built-in mock bridge for development and testing.",
   "type": "module",
   "main": "dist/index.js",
@@ -22,7 +22,9 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs",
+    "tunnel": "node scripts/ngrok-tunnel.mjs",
+    "tunnel:check": "node scripts/ngrok-tunnel.mjs --check"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",

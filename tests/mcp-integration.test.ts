@@ -111,6 +111,8 @@ describe("Spearmint MCP server (in-memory transport, mock bridge)", () => {
 
     const status = parseToolText(await client.callTool({ name: "spearmint_status", arguments: {} }));
     expect(status["activeMode"]).toBe("mock");
+    expect(status["remoteAgentMode"]).toBe(false);
+    expect(status["publicBridgeUrl"]).toBeNull();
 
     const executed = parseToolText(
       await client.callTool({

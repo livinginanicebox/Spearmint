@@ -19,6 +19,28 @@ place open in Roblox Studio, and posts the result back.
 5. If you set `SPEARMINT_BRIDGE_TOKEN` on the server, set the same value in
    the `CONFIG.token` field at the top of the plugin file and reinstall it.
 
+## Remote-agent mode (cloud agent + ngrok)
+
+When an AI agent (e.g. Arena) runs the Spearmint server in a cloud sandbox,
+the plugin no longer polls `127.0.0.1` — it polls the public ngrok URL the
+agent's `npm run tunnel` prints, e.g.:
+
+```lua
+local CONFIG = {
+	bridgeUrl = "https://abc123.ngrok-free.app",
+	token = "<the session's SPEARMINT_BRIDGE_TOKEN>",
+	pluginVersion = "0.2.0",
+}
+```
+
+Set those two values, replace the plugin file in your plugins folder, and
+re-enable the **Spearmint** button. The plugin sends
+`Authorization: Bearer <token>` plus `ngrok-skip-browser-warning: true`
+(so free ngrok tunnels answer the API instead of a browser interstitial).
+The server requires the token in this mode. Free ngrok URLs change every
+restart, so re-paste the new URL each session. Full playbook:
+[`../AGENT-INSTRUCTIONS.md`](../AGENT-INSTRUCTIONS.md).
+
 ## How it talks to the server
 
 | Endpoint | Used for |

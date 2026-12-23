@@ -39,8 +39,15 @@ testable, without Roblox open. The mock never pretends to run Luau: see
   `EnumItem`, and `Instance` values.
 - **Mock bridge** implementing the identical command protocol in memory,
   used for development, CI, and demos.
-- **Safety defaults**: bridge binds to `127.0.0.1` only, optional shared
-  token, command timeouts, bounded console buffer, structured errors
+- **Remote-agent mode**: a cloud AI agent (e.g. Arena's agentic coding
+  mode) can run the server in its sandbox and reach your Studio through an
+  ngrok tunnel (`npm run tunnel`) — see
+  [Using Spearmint from a cloud agent](#using-spearmint-from-a-cloud-agent-arena--ngrok)
+  and [`AGENT-INSTRUCTIONS.md`](AGENT-INSTRUCTIONS.md).
+- **Safety defaults**: bridge binds to `127.0.0.1` only; a shared token is
+  **mandatory** whenever the bridge is publicly reachable (ngrok/public
+  URL or a non-loopback bind — the server refuses to start without one);
+  command timeouts, bounded console buffer, structured errors
   (`{ code, message }`) returned as MCP tool results instead of crashes.
 
 ## Requirements
@@ -87,6 +94,36 @@ Example (Claude Desktop / generic MCP client config):
    once the plugin has polled; before that (or with `SPEARMINT_MODE=mock`)
    tools operate on the mock place.
 
+### 3. (Optional) Use Spearmint from a cloud agent (Arena + ngrok)
+
+An agentic coding assistant running in a cloud sandbox (Arena's agentic
+mode, another agent host, a CI runner, …) can drive your live place even
+though Studio is on your machine: the agent runs the MCP server + bridge in
+its sandbox, and [ngrok](https://ngrok.com) exposes just the bridge port so
+your plugin can poll it.
+
+1. Install ngrok on the **agent's** machine/sandbox and authenticate once
+   with your own free account (`ngrok config add-authtoken <token>` — never
+   commit that token or `ngrok.yml`).
+2. The agent starts the server with a fresh bridge token, e.g.
+   `SPEARMINT_BRIDGE_TOKEN=$(openssl rand -hex 24) npm start`, then runs
+   `npm run tunnel`, which prints the public URL.
+3. You paste that URL and token into the plugin's `CONFIG.bridgeUrl` /
+   `CONFIG.token`, reinstall the plugin in Studio, and enable the
+   **Spearmint** button. `spearmint_status` should then report
+   `remoteAgentMode: true`, `publicBridgeUrl: <ngrok url>`, and (once the
+   plugin polls) `activeMode: "roblox"`.
+4. Free ngrok URLs change on every restart — repeat step 3 each session
+   (or use a paid reserved domain via `SPEARMINT_NGROK_DOMAIN`).
+
+**Security:** whoever holds the tunnel URL *and* the token can execute
+Luau in your Studio session. The server enforces a token in this mode, but
+share the URL/token only with your agent session, and prefer a fresh token
+per session.
+
+For the copy-paste agent instruction prompt and the full session playbook,
+see [`AGENT-INSTRUCTIONS.md`](AGENT-INSTRUCTIONS.md).
+
 ## Scripts
 
 | Command | What it does |
@@ -95,8 +132,10 @@ Example (Claude Desktop / generic MCP client config):
 | `npm run build` | Compile TypeScript to `dist/`. |
 | `npm start` | Run the production build (`node dist/index.js`). |
 | `npm run dev` | Run with `tsx watch` for development (auto-restarts on changes). |
-| `npm test` | Run the Vitest suite (40 tests: mock place, mock bridge, HTTP bridge protocol, config, and a full in-memory MCP integration test). |
+| `npm test` | Run the Vitest suite (55 tests: mock place, mock bridge, HTTP bridge protocol, config/token guards, ngrok tunnel helpers, and a full in-memory MCP integration test). |
 | `npm run smoke` | Spawn the built server over stdio and verify initialize → tools/list → mock tool call → resource read. Run `npm run build` first. |
+| `npm run tunnel` | Start an ngrok tunnel for the bridge port and print the public URL to paste into the plugin (`CONFIG.bridgeUrl`). Requires `SPEARMINT_BRIDGE_TOKEN` and a built `dist/`. |
+| `npm run tunnel:check` | Validate tunnel config (token set, valid port, ngrok installed) without opening it. |
 | `npm run lint` | ESLint over the TypeScript sources and scripts. |
 | `npm run typecheck` | `tsc --noEmit` for both the build and test configs. |
 
@@ -110,7 +149,9 @@ the server's `env` block). See [`.env.example`](.env.example).
 | `SPEARMINT_MODE` | `auto` | `auto` = live plugin when connected, else mock place. `mock` = always mock. `roblox` = always the plugin (tools error with `NOT_CONNECTED` until it connects). |
 | `SPEARMINT_BRIDGE_HOST` | `127.0.0.1` | Bridge bind address. Keep on loopback. |
 | `SPEARMINT_BRIDGE_PORT` | `47321` | Bridge port. `0` picks an ephemeral port (handy for tests). |
-| `SPEARMINT_BRIDGE_TOKEN` | *(unset)* | If set, the plugin must send `Authorization: Bearer <token>` (or `X-Spearmint-Token`). Set the same value as `CONFIG.token` in the plugin file. |
+| `SPEARMINT_BRIDGE_TOKEN` | *(unset)* | Shared secret; the plugin must send `Authorization: Bearer <token>` (or `X-Spearmint-Token`). Set the same value as `CONFIG.token` in the plugin file. **Required** when `SPEARMINT_PUBLIC_URL` is set or the bridge host is not loopback (server refuses to start otherwise), and required by `npm run tunnel`. |
+| `SPEARMINT_PUBLIC_URL` | *(unset)* | Public bridge URL from `npm run tunnel` (remote-agent mode). Reported by `spearmint_status` as `publicBridgeUrl` / `remoteAgentMode`. Requires `SPEARMINT_BRIDGE_TOKEN`. |
+| `SPEARMINT_NGROK_DOMAIN` | *(unset)* | Reserved ngrok domain (paid plans) for `npm run tunnel`, so the public URL survives restarts. |
 | `SPEARMINT_COMMAND_TIMEOUT_MS` | `10000` | How long a tool call waits for the plugin to answer. |
 | `SPEARMINT_POLL_TIMEOUT_MS` | `25000` | Long-poll hold window (must stay under HttpService's ~30 s request limit). |
 | `SPEARMINT_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`. Logs always go to **stderr**; stdout is reserved for MCP traffic. |
@@ -162,6 +203,8 @@ src/
     ConsoleBuffer.ts       bounded ring buffer of console entries
   roblox/
     MockPlace.ts           in-memory instance tree, path resolution, seeding
+  remote/
+    ngrok.ts               ngrok tunnel helpers (args, tunnel picking, validation)
   mcp/
     createServer.ts        builds the McpServer, registers a prompt
     tools.ts               all MCP tools
@@ -173,6 +216,8 @@ examples/
   WelcomeServer.server.lua     sample Script (mirrors the mock seed)
 scripts/
   smoke-test.mjs           stdio smoke test against dist/index.js
+  ngrok-tunnel.mjs         `npm run tunnel`: ngrok latest URL → plugin config banner
+AGENT-INSTRUCTIONS.md      copy-paste prompt + playbook for cloud AI agents (Arena etc.)
 tests/                     Vitest suites
 ```
 
@@ -189,7 +234,10 @@ tests/                     Vitest suites
   and await its result (used by tests and local tooling).
 - `GET /clients` → connected plugin clients.
 
-If `SPEARMINT_BRIDGE_TOKEN` is set, every endpoint requires it.
+If `SPEARMINT_BRIDGE_TOKEN` is set, every endpoint requires it — and in
+remote-agent mode (public URL or non-loopback bind) the server refuses to
+start without one. The plugin also sends `ngrok-skip-browser-warning` so
+free ngrok tunnels answer the API instead of an interstitial page.
 
 ## Limitations
 
@@ -222,6 +270,14 @@ If `SPEARMINT_BRIDGE_TOKEN` is set, every endpoint requires it.
   session. It binds to loopback by default — keep it there, set a token if
   you ever widen the bind, and do not expose it to a network you do not
   fully trust.
+- **Remote-agent (ngrok) mode**: the tunnel URL + bridge token together
+  grant Luau execution in your Studio session to anyone who holds them.
+  A token is enforced by the server in this mode, free ngrok URLs rotate
+  every restart (paste the new one into the plugin each session), and
+  free-tier ngrok may throttle long-polling. The agent's server and the
+  tunnel must both stay running for the session; if either dies, live
+  tools time out and `auto` mode's mock fallback is visible in
+  `spearmint_status` — it never silently pretends edits were live.
 
 ## Development
 

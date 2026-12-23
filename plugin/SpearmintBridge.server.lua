@@ -5,10 +5,16 @@
 	(see plugin/README.md), then use the "Spearmint" toolbar button in
 	Studio to start/stop the bridge connection.
 
-	The plugin long-polls the local Spearmint MCP server
-	(GET /poll), executes each command against the open place, and
-	posts the outcome back (POST /result). No code runs until you
-	press the Spearmint button and an MCP client sends a command.
+	The plugin long-polls the Spearmint MCP server (GET /poll),
+	executes each command against the open place, and posts the
+	outcome back (POST /result). No code runs until you press the
+	Spearmint button and an MCP client sends a command.
+
+	Remote-agent mode: when an agent (e.g. Arena) runs the server in
+	the cloud, set bridgeUrl below to the public ngrok URL printed by
+	`npm run tunnel` in that session, and token to the same
+	SPEARMINT_BRIDGE_TOKEN the server was started with. See
+	AGENT-INSTRUCTIONS.md in the Spearmint repo.
 ]]
 
 local RunService = game:GetService("RunService")
@@ -20,13 +26,15 @@ end
 
 -- =====================================================================
 -- Configuration — keep in sync with the Spearmint MCP server env vars:
---   SPEARMINT_BRIDGE_PORT (default 47321)
---   SPEARMINT_BRIDGE_TOKEN (leave empty unless the server sets one)
+--   SPEARMINT_BRIDGE_PORT (default 47321), or for remote-agent mode the
+--   public ngrok URL from `npm run tunnel` (https://…ngrok-free.app)
+--   SPEARMINT_BRIDGE_TOKEN (required for any public/ngrok URL; may be
+--   left empty only for a loopback bridgeUrl with no server token)
 -- =====================================================================
 local CONFIG = {
 	bridgeUrl = "http://127.0.0.1:47321",
 	token = "",
-	pluginVersion = "0.1.0",
+	pluginVersion = "0.2.0",
 }
 
 local PLUGIN_NAME = "Spearmint"
@@ -73,7 +81,10 @@ local loopRunning = false
 -- =====================================================================
 
 local function authHeaders()
-	local headers = {}
+	-- ngrok-skip-browser-warning keeps free ngrok tunnels from answering
+	-- browser-warning interstitial pages instead of the bridge API.
+	-- It is harmless when bridgeUrl is a plain loopback address.
+	local headers = { ["ngrok-skip-browser-warning"] = "true" }
 	if CONFIG.token ~= "" then
 		headers["Authorization"] = "Bearer " .. CONFIG.token
 	end
@@ -81,7 +92,14 @@ local function authHeaders()
 end
 
 local function request(options)
-	options.Headers = authHeaders()
+	-- Merge, don't replace: callers set Content-Type for POST bodies.
+	local headers = authHeaders()
+	if type(options.Headers) == "table" then
+		for key, value in pairs(options.Headers) do
+			headers[key] = value
+		end
+	end
+	options.Headers = headers
 	return HttpService:RequestAsync(options)
 end
 

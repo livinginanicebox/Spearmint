@@ -56,8 +56,16 @@ async function main(): Promise<void> {
     mode: config.mode,
     bridgeHost: config.bridgeHost,
     bridgePort: boundPort,
-    bridgeTokenConfigured: Boolean(config.bridgeToken)
+    bridgeTokenConfigured: Boolean(config.bridgeToken),
+    publicBridgeUrl: config.publicUrl ?? null,
+    remoteAgentMode: Boolean(config.publicUrl)
   });
+
+  if (config.publicUrl) {
+    logger.warn(
+      "Remote-agent mode: bridge is reachable at a public URL. Point the Studio plugin's CONFIG.bridgeUrl at it; the bridge token is enforced."
+    );
+  }
 
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
