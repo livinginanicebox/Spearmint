@@ -3,6 +3,7 @@ dist/
 dist-test/
 coverage/
 .env
+ngrok.yml
 *.log
 *.tsbuildinfo
 .DS_Store

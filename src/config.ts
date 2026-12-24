@@ -8,6 +8,13 @@ export interface SpearmintConfig {
   bridgeHost: string;
   bridgePort: number;
   bridgeToken?: string;
+  /**
+   * Public URL at which the bridge is reachable (typically the ngrok
+   * tunnel URL a cloud/agent session is serving the plugin from).
+   * Informational for status reporting — setting it means the bridge is
+   * internet-facing, so a bridge token becomes mandatory.
+   */
+  publicUrl?: string;
   commandTimeoutMs: number;
   pollTimeoutMs: number;
   logLevel: LogLevel;
@@ -19,11 +26,46 @@ export const DEFAULT_CONFIG: SpearmintConfig = {
   bridgeHost: "127.0.0.1",
   bridgePort: 47321,
   bridgeToken: undefined,
+  publicUrl: undefined,
   commandTimeoutMs: 10_000,
   pollTimeoutMs: 25_000,
   logLevel: "info",
   maxConsoleEntries: 500
 };
+
+/** True for loopback bind addresses that are not reachable from the internet. */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  return (
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized === "[::1]" ||
+    normalized.startsWith("127.")
+  );
+}
+
+function parsePublicUrl(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new SpearmintError(
+      "INVALID_ARGUMENT",
+      `SPEARMINT_PUBLIC_URL must be a valid URL (e.g. https://abc123.ngrok-free.app), got "${trimmed}"`
+    );
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new SpearmintError(
+      "INVALID_ARGUMENT",
+      `SPEARMINT_PUBLIC_URL must use http or https, got "${trimmed}"`
+    );
+  }
+  return trimmed.replace(/\/+$/, "");
+}
 
 function parseIntEnv(name: string, raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw === "") {
@@ -90,11 +132,33 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SpearmintConfi
   }
 
   const token = env.SPEARMINT_BRIDGE_TOKEN;
+  const bridgeToken = token && token.length > 0 ? token : undefined;
+  const bridgeHost = env.SPEARMINT_BRIDGE_HOST?.trim() || DEFAULT_CONFIG.bridgeHost;
+  const publicUrl = parsePublicUrl(env.SPEARMINT_PUBLIC_URL);
+
+  // The bridge executes Luau in Roblox Studio. The moment it is reachable
+  // from the public internet — via an ngrok tunnel (SPEARMINT_PUBLIC_URL)
+  // or a non-loopback bind — an unauthenticated bridge is a remote
+  // code-execution endpoint, so refuse to run without a token.
+  if (!bridgeToken && publicUrl) {
+    throw new SpearmintError(
+      "INVALID_ARGUMENT",
+      "SPEARMINT_BRIDGE_TOKEN is required when SPEARMINT_PUBLIC_URL is set: a publicly reachable bridge must not run unauthenticated. Generate one (e.g. `openssl rand -hex 24`) and set the same value in the plugin's CONFIG.token."
+    );
+  }
+  if (!bridgeToken && !isLoopbackHost(bridgeHost)) {
+    throw new SpearmintError(
+      "INVALID_ARGUMENT",
+      `SPEARMINT_BRIDGE_TOKEN is required when SPEARMINT_BRIDGE_HOST (${bridgeHost}) is not a loopback address.`
+    );
+  }
+
   return {
     mode: parseMode(env.SPEARMINT_MODE),
-    bridgeHost: env.SPEARMINT_BRIDGE_HOST?.trim() || DEFAULT_CONFIG.bridgeHost,
+    bridgeHost,
     bridgePort,
-    bridgeToken: token && token.length > 0 ? token : undefined,
+    bridgeToken,
+    publicUrl,
     commandTimeoutMs,
     pollTimeoutMs,
     logLevel: parseLogLevel(env.SPEARMINT_LOG_LEVEL),

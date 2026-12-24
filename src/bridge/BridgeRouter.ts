@@ -14,6 +14,10 @@ export interface BridgeStatus {
   configuredMode: SpearmintConfig["mode"];
   activeMode: ActiveBridgeMode;
   modeSource: string;
+  /** True when a public (ngrok) bridge URL is configured — remote-agent mode. */
+  remoteAgentMode: boolean;
+  /** Public bridge URL (e.g. ngrok) the Studio plugin should poll, if any. */
+  publicBridgeUrl: string | null;
   robloxConnected: boolean;
   connectedClients: ReturnType<BridgeServer["listClients"]>;
   bridge: {
@@ -96,6 +100,8 @@ export class BridgeRouter {
             ? "plugin connected"
             : "no plugin connected, using mock place"
           : `forced by SPEARMINT_MODE=${this.config.mode}`,
+      remoteAgentMode: Boolean(this.config.publicUrl),
+      publicBridgeUrl: this.config.publicUrl ?? null,
       robloxConnected: this.server.hasConnectedClients(),
       connectedClients: this.server.listClients(),
       bridge: {
